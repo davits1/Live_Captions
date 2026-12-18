@@ -1,0 +1,17 @@
+# Deep Learning & Whisper
+faster-whisper>=1.0.0
+silero-vad>=5.1.2
+
+# Audio capture & processing
+soundcard>=0.4.3
+numpy>=1.24.0
+scipy>=1.10.0
+
+# GUI
+PyQt6>=6.5.0
+
+# Offline Translation (Optional - for HIPAA-compliant contextual translation)
+argostranslate>=1.9.0
+
+# PyTorch con aceleración CUDA (Instalar primero vía wheel de PyTorch si es necesario):
+# pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu121
