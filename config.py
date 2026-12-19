@@ -17,6 +17,24 @@ MODE_VIDEOS = "videos"
 
 MODE_ORDER = (MODE_INTERPRETATION, MODE_VIDEOS)
 
+NOTES_MODE_DOCK_LEFT = "dock_left"
+NOTES_MODE_DOCK_RIGHT = "dock_right"
+NOTES_MODE_FLOATING = "floating"
+
+
+def normalize_notes_mode(mode: Optional[str]) -> str:
+    """Normalizes notes placement mode to one of the canonical values."""
+    if not mode:
+        return NOTES_MODE_DOCK_LEFT
+    cleaned = str(mode).strip().lower()
+    if cleaned in (NOTES_MODE_DOCK_LEFT, "left", "izquierda"):
+        return NOTES_MODE_DOCK_LEFT
+    if cleaned in (NOTES_MODE_DOCK_RIGHT, "right", "derecha"):
+        return NOTES_MODE_DOCK_RIGHT
+    if cleaned in (NOTES_MODE_FLOATING, "float", "flotante"):
+        return NOTES_MODE_FLOATING
+    return NOTES_MODE_DOCK_LEFT
+
 MODE_META: Dict[str, Dict[str, str]] = {
     MODE_INTERPRETATION: {
         "id": MODE_INTERPRETATION,
@@ -139,6 +157,16 @@ class UIConfig:
     # Contextual Translation Panel (Offline / HIPAA-compliant)
     translation_enabled: bool = False  # Toggle for the lower translation panel (Off by default)
 
+    # Companion Minimalist Notes Panel (RAM-only / HIPAA-compliant — text is NEVER persisted)
+    notes_enabled: bool = True
+    notes_mode: str = NOTES_MODE_DOCK_LEFT  # 'dock_left', 'dock_right', or 'floating'
+    notes_width: int = 360
+    notes_float_width: int = 380
+    notes_float_height: int = 280
+    notes_float_x: Optional[int] = None
+    notes_float_y: Optional[int] = None
+    notes_font_size: int = 13
+
 
 @dataclass
 class ModeProfile:
@@ -173,6 +201,16 @@ class ModeProfile:
     opaque_mode: bool = False
     window_opacity: float = 0.84
 
+    # Companion Minimalist Notes Panel (RAM-only — note text is NEVER stored)
+    notes_enabled: bool = True
+    notes_mode: str = NOTES_MODE_DOCK_LEFT
+    notes_width: int = 360
+    notes_float_width: int = 380
+    notes_float_height: int = 280
+    notes_float_x: Optional[int] = None
+    notes_float_y: Optional[int] = None
+    notes_font_size: int = 13
+
     @classmethod
     def default_interpretation(cls) -> "ModeProfile":
         """Default profile tailored for bilingual medical interpretation."""
@@ -201,6 +239,14 @@ class ModeProfile:
             border_color="rgba(255, 230, 0, 0.35)",
             opaque_mode=False,
             window_opacity=0.84,
+            notes_enabled=True,
+            notes_mode=NOTES_MODE_DOCK_LEFT,
+            notes_width=360,
+            notes_float_width=380,
+            notes_float_height=280,
+            notes_float_x=None,
+            notes_float_y=None,
+            notes_font_size=13,
         )
 
     @classmethod
@@ -231,6 +277,14 @@ class ModeProfile:
             border_color="rgba(255, 230, 0, 0.35)",
             opaque_mode=False,
             window_opacity=0.88,
+            notes_enabled=False,
+            notes_mode=NOTES_MODE_DOCK_LEFT,
+            notes_width=360,
+            notes_float_width=380,
+            notes_float_height=280,
+            notes_float_x=None,
+            notes_float_y=None,
+            notes_font_size=13,
         )
 
     @classmethod
@@ -267,6 +321,14 @@ class ModeProfile:
             border_color=ui.border_color,
             opaque_mode=ui.opaque_mode,
             window_opacity=ui.window_opacity,
+            notes_enabled=bool(getattr(ui, "notes_enabled", True)),
+            notes_mode=normalize_notes_mode(getattr(ui, "notes_mode", NOTES_MODE_DOCK_LEFT)),
+            notes_width=int(getattr(ui, "notes_width", 360)),
+            notes_float_width=int(getattr(ui, "notes_float_width", 380)),
+            notes_float_height=int(getattr(ui, "notes_float_height", 280)),
+            notes_float_x=getattr(ui, "notes_float_x", None),
+            notes_float_y=getattr(ui, "notes_float_y", None),
+            notes_font_size=int(getattr(ui, "notes_font_size", 13)),
         )
 
     def apply_to_live(self, ui: UIConfig, whisper: WhisperConfig):
@@ -295,6 +357,14 @@ class ModeProfile:
         ui.border_color = self.border_color
         ui.opaque_mode = self.opaque_mode
         ui.window_opacity = self.window_opacity
+        ui.notes_enabled = bool(self.notes_enabled)
+        ui.notes_mode = normalize_notes_mode(self.notes_mode)
+        ui.notes_width = int(self.notes_width)
+        ui.notes_float_width = int(self.notes_float_width)
+        ui.notes_float_height = int(self.notes_float_height)
+        ui.notes_float_x = self.notes_float_x
+        ui.notes_float_y = self.notes_float_y
+        ui.notes_font_size = int(self.notes_font_size)
 
 
 def _default_profiles() -> Dict[str, ModeProfile]:

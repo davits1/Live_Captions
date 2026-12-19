@@ -25,10 +25,10 @@
     },
     "ui": {
         "window_title": "Medical Live Captions (Loopback)",
-        "default_width": 867,
+        "default_width": 866,
         "default_height": 263,
-        "window_x": 1056,
-        "window_y": -11,
+        "window_x": 1055,
+        "window_y": -5,
         "min_width": 400,
         "min_height": 120,
         "view_mode": "split",
@@ -53,15 +53,23 @@
         "min_opacity": 0.2,
         "max_opacity": 1.0,
         "max_lines_history": 100,
-        "translation_enabled": false
+        "translation_enabled": false,
+        "notes_enabled": true,
+        "notes_mode": "dock_left",
+        "notes_width": 361,
+        "notes_float_width": 361,
+        "notes_float_height": 263,
+        "notes_float_x": 551,
+        "notes_float_y": 392,
+        "notes_font_size": 13
     },
     "active_mode": "interpretation",
     "profiles": {
         "interpretation": {
-            "default_width": 867,
+            "default_width": 866,
             "default_height": 263,
-            "window_x": 1056,
-            "window_y": -11,
+            "window_x": 1055,
+            "window_y": -5,
             "view_mode": "split",
             "dual_left_lang": "en",
             "dual_right_lang": "es",
@@ -81,7 +89,15 @@
             "background_color": "#C0C0C0",
             "border_color": "#808080",
             "opaque_mode": true,
-            "window_opacity": 0.98
+            "window_opacity": 0.98,
+            "notes_enabled": true,
+            "notes_mode": "dock_left",
+            "notes_width": 361,
+            "notes_float_width": 361,
+            "notes_float_height": 263,
+            "notes_float_x": 551,
+            "notes_float_y": 392,
+            "notes_font_size": 13
         },
         "videos": {
             "default_width": 920,
@@ -107,7 +123,15 @@
             "background_color": "rgba(16, 18, 22, 0.85)",
             "border_color": "rgba(255, 230, 0, 0.35)",
             "opaque_mode": false,
-            "window_opacity": 0.88
+            "window_opacity": 0.88,
+            "notes_enabled": false,
+            "notes_mode": "dock_left",
+            "notes_width": 360,
+            "notes_float_width": 380,
+            "notes_float_height": 280,
+            "notes_float_x": null,
+            "notes_float_y": null,
+            "notes_font_size": 13
         }
     }
 }

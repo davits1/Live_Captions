@@ -265,7 +265,7 @@ def generate_theme_qss(
                 border-right: 2px solid #404040;
                 border-bottom: 2px solid #404040;
                 border-radius: 0px;
-                padding: 2px 7px;
+                padding: 2px 5px;
                 font-family: '{font_family}', 'Tahoma', sans-serif;
                 font-size: 11px;
                 font-weight: bold;
@@ -298,6 +298,18 @@ def generate_theme_qss(
                 border-right: 2px solid {"#FFFFFF" if is_opaque else "#404040"};
                 border-bottom: 2px solid {"#FFFFFF" if is_opaque else "#404040"};
                 color: {"#000080" if is_opaque else "#000000"};
+            }}
+            #btnNotes {{
+                background-color: #C0C0C0;
+                color: #000000;
+            }}
+            #btnNotes[active="true"] {{
+                background-color: #B0B0B0;
+                border-top: 2px solid #404040;
+                border-left: 2px solid #404040;
+                border-right: 2px solid #FFFFFF;
+                border-bottom: 2px solid #FFFFFF;
+                color: #000080;
             }}
             #closeButton {{
                 background-color: #C0C0C0;
@@ -570,7 +582,7 @@ def generate_theme_qss(
             color: {'#222222' if is_light else '#EEEEEE'};
             border: 1px solid {'rgba(0, 0, 0, 0.15)' if is_light else 'rgba(255, 255, 255, 0.18)'};
             border-radius: 5px;
-            padding: 3px 8px;
+            padding: 3px 6px;
             font-family: '{font_family}', sans-serif;
             font-size: 11px;
             font-weight: 500;
@@ -606,6 +618,23 @@ def generate_theme_qss(
             font-weight: {"bold" if is_opaque else "500"};
         }}
         #btnOpaque:hover {{
+            background-color: {es_color}55;
+            color: {'#000000' if is_light else '#FFFFFF'};
+            border: 1px solid {es_color};
+        }}
+        #btnNotes {{
+            background-color: {'rgba(0, 0, 0, 0.05)' if is_light else 'rgba(255, 255, 255, 0.10)'};
+            color: {'#222222' if is_light else '#EEEEEE'};
+            border: 1px solid {'rgba(0, 0, 0, 0.15)' if is_light else 'rgba(255, 255, 255, 0.18)'};
+            font-weight: 500;
+        }}
+        #btnNotes[active="true"] {{
+            background-color: {es_color}33;
+            color: {'#111111' if is_light else es_color};
+            border: 1px solid {es_color}99;
+            font-weight: bold;
+        }}
+        #btnNotes:hover {{
             background-color: {es_color}55;
             color: {'#000000' if is_light else '#FFFFFF'};
             border: 1px solid {es_color};
@@ -764,6 +793,181 @@ def generate_theme_qss(
             background-color: {en_color}33;
             border: 1px solid {en_color}99;
             color: {'#000000' if is_light else '#FFFFFF'};
+        }}
+        QMenu {{
+            background-color: {'#FFFFFF' if is_light else '#161922'};
+            color: {'#111111' if is_light else '#EEEEEE'};
+            border: 1px solid {border_color};
+            border-radius: 8px;
+            padding: 4px;
+            font-family: '{font_family}', sans-serif;
+            font-size: 11px;
+        }}
+        QMenu::item {{
+            padding: 6px 20px 6px 20px;
+            border-radius: 4px;
+        }}
+        QMenu::item:selected {{
+            background-color: {en_color}33;
+            color: {'#000000' if is_light else '#FFFFFF'};
+        }}
+    """
+
+
+def generate_notes_theme_qss(
+    theme_id: str,
+    font_size: int,
+    is_opaque: bool,
+    custom_font_family: str = None
+) -> str:
+    """
+    Generates minimalist Qt StyleSheet (QSS) for the companion NotesWindow,
+    strictly following the active visual theme with zero distracting chrome.
+    """
+    theme = get_theme(theme_id)
+    is_win98 = theme.get("is_retro_win98", False)
+    font_family = custom_font_family or theme.get("font_family", "Segoe UI")
+    en_color = theme.get("en_color", "#00E5FF")
+    es_color = theme.get("es_color", "#FFE600")
+    sec_color = theme.get("secondary_text_color", "#A0A0A0")
+
+    if is_win98:
+        return f"""
+            #notesContainerFrame {{
+                background-color: #C0C0C0;
+                border-top: 2px solid #FFFFFF;
+                border-left: 2px solid #FFFFFF;
+                border-right: 2px solid #000000;
+                border-bottom: 2px solid #000000;
+                border-radius: 0px;
+            }}
+            #notesDragHandle {{
+                background-color: #C0C0C0;
+                border-radius: 0px;
+            }}
+            #notesGripDots {{
+                color: #808080;
+                font-family: '{font_family}', 'Tahoma', sans-serif;
+                font-size: 10px;
+                font-weight: bold;
+                background: transparent;
+            }}
+            #notesDragHandle:hover #notesGripDots {{
+                color: #000080;
+            }}
+            #notesEditor {{
+                background-color: #FFFFFF;
+                color: #000000;
+                font-family: '{font_family}', 'Tahoma', sans-serif;
+                font-size: {font_size}px;
+                padding: 4px;
+                border-top: 2px solid #808080;
+                border-left: 2px solid #808080;
+                border-right: 2px solid #FFFFFF;
+                border-bottom: 2px solid #FFFFFF;
+                border-radius: 0px;
+                selection-background-color: #000080;
+                selection-color: #FFFFFF;
+            }}
+            QScrollBar:vertical {{
+                border: 1px solid #808080;
+                background: #D4D0C8;
+                width: 14px;
+                margin: 0px;
+                border-radius: 0px;
+            }}
+            QScrollBar::handle:vertical {{
+                background: #C0C0C0;
+                min-height: 20px;
+                border-top: 1px solid #FFFFFF;
+                border-left: 1px solid #FFFFFF;
+                border-right: 1px solid #404040;
+                border-bottom: 1px solid #404040;
+                border-radius: 0px;
+            }}
+            QScrollBar::handle:vertical:hover {{
+                background: #D4D0C8;
+            }}
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
+                height: 0px;
+            }}
+            QMenu {{
+                background-color: #C0C0C0;
+                color: #000000;
+                border-top: 2px solid #FFFFFF;
+                border-left: 2px solid #FFFFFF;
+                border-right: 2px solid #000000;
+                border-bottom: 2px solid #000000;
+                font-family: '{font_family}', 'Tahoma', sans-serif;
+                font-size: 11px;
+                padding: 2px;
+            }}
+            QMenu::item {{
+                padding: 4px 20px 4px 20px;
+            }}
+            QMenu::item:selected {{
+                background-color: #000080;
+                color: #FFFFFF;
+            }}
+        """
+
+    bg_color = theme["bg_opaque"] if is_opaque else theme["background_color"]
+    border_color = theme["border_color"]
+    is_light = (theme_id == "light")
+    if theme_id == "matrix":
+        editor_color = "#00FF66"
+    elif is_light:
+        editor_color = "#111111"
+    else:
+        editor_color = "#ECEFF4"
+
+    return f"""
+        #notesContainerFrame {{
+            background-color: {bg_color};
+            border: 1.5px solid {border_color};
+            border-radius: 12px;
+        }}
+        #notesDragHandle {{
+            background-color: transparent;
+            border-radius: 6px;
+        }}
+        #notesGripDots {{
+            color: {sec_color};
+            font-family: '{font_family}', sans-serif;
+            font-size: 11px;
+            font-weight: bold;
+            background: transparent;
+        }}
+        #notesDragHandle:hover #notesGripDots {{
+            color: {en_color};
+        }}
+        #notesEditor {{
+            background-color: transparent;
+            color: {editor_color};
+            font-family: '{font_family}', sans-serif;
+            font-size: {font_size}px;
+            padding: 2px 4px;
+            border: none;
+            selection-background-color: {en_color};
+            selection-color: #000000;
+        }}
+        QScrollBar:vertical {{
+            border: none;
+            background: {'rgba(0, 0, 0, 0.08)' if is_light else 'rgba(0, 0, 0, 0.2)'};
+            width: 6px;
+            margin: 0px;
+            border-radius: 3px;
+        }}
+        QScrollBar::handle:vertical {{
+            background: {es_color}66;
+            min-height: 20px;
+            border-radius: 3px;
+        }}
+        QScrollBar::handle:vertical:hover {{
+            background: {es_color};
+        }}
+        QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
+            height: 0px;
         }}
         QMenu {{
             background-color: {'#FFFFFF' if is_light else '#161922'};

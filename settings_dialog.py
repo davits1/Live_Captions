@@ -16,7 +16,15 @@ from PyQt6.QtWidgets import (
     QRadioButton, QButtonGroup, QCheckBox, QScrollArea
 )
 
-from config import AppConfig, DEFAULT_CONFIG, get_mode_meta
+from config import (
+    AppConfig,
+    DEFAULT_CONFIG,
+    NOTES_MODE_DOCK_LEFT,
+    NOTES_MODE_DOCK_RIGHT,
+    NOTES_MODE_FLOATING,
+    get_mode_meta,
+    normalize_notes_mode,
+)
 from audio_capture import list_loopback_devices
 from languages import (
     SUPPORTED_LANGUAGES,
@@ -389,6 +397,37 @@ class SettingsDialog(QDialog):
         form_layout.addRow("", info_label)
 
         layout.addWidget(form_group)
+
+        # Companion Notes Panel Settings (RAM-only / HIPAA)
+        notes_group = QGroupBox("📝 Panel de Notas Rápidas (Solo en RAM / HIPAA)")
+        notes_layout = QFormLayout(notes_group)
+        notes_layout.setSpacing(8)
+
+        self.chk_notes_enabled = QCheckBox("Mostrar ventana de notas en este modo", self)
+        self.chk_notes_enabled.setStyleSheet("color: #EEEEEE; font-weight: bold; font-size: 11px;")
+        notes_layout.addRow("", self.chk_notes_enabled)
+
+        self.notes_mode_combo = QComboBox(self)
+        self.notes_mode_combo.addItem("📌 Acoplada a la izquierda", NOTES_MODE_DOCK_LEFT)
+        self.notes_mode_combo.addItem("📌 Acoplada a la derecha", NOTES_MODE_DOCK_RIGHT)
+        self.notes_mode_combo.addItem("🪟 Ventana flotante independiente", NOTES_MODE_FLOATING)
+        notes_layout.addRow("Posición de la ventana:", self.notes_mode_combo)
+
+        self.notes_font_spin = QSpinBox(self)
+        self.notes_font_spin.setRange(9, 36)
+        self.notes_font_spin.setSuffix(" pt")
+        self.notes_font_spin.setValue(int(getattr(self.config.ui, "notes_font_size", 13)))
+        notes_layout.addRow("Tamaño de fuente (notas):", self.notes_font_spin)
+
+        notes_hint = QLabel(
+            "El texto de las notas vive exclusivamente en memoria RAM y se borra al cerrar la app. "
+            "También puedes usar Ctrl + rueda del mouse dentro de las notas para cambiar el zoom."
+        )
+        notes_hint.setWordWrap(True)
+        notes_hint.setStyleSheet("color: #A0C0FF; font-size: 11px;")
+        notes_layout.addRow("", notes_hint)
+
+        layout.addWidget(notes_group)
         layout.addStretch(1)
 
     def _setup_audio_tab(self):
@@ -656,6 +695,13 @@ class SettingsDialog(QDialog):
         self.chk_opaque_mode.setChecked(is_opaque)
         self._on_opaque_mode_toggled(is_opaque)
         self.opacity_spin.setValue(int(self.config.ui.window_opacity * 100))
+
+        self.chk_notes_enabled.setChecked(bool(getattr(self.config.ui, "notes_enabled", True)))
+        n_mode = normalize_notes_mode(getattr(self.config.ui, "notes_mode", NOTES_MODE_DOCK_LEFT))
+        idx = self.notes_mode_combo.findData(n_mode)
+        if idx >= 0:
+            self.notes_mode_combo.setCurrentIndex(idx)
+        self.notes_font_spin.setValue(int(getattr(self.config.ui, "notes_font_size", 13)))
 
         if self.config.audio.device_name:
             idx = self.audio_combo.findData(self.config.audio.device_name)
@@ -963,6 +1009,9 @@ class SettingsDialog(QDialog):
         self.config.ui.text_color = self.selected_single_color
         self.config.ui.opaque_mode = self.chk_opaque_mode.isChecked()
         self.config.ui.window_opacity = self.opacity_spin.value() / 100.0
+        self.config.ui.notes_enabled = self.chk_notes_enabled.isChecked()
+        self.config.ui.notes_mode = self.notes_mode_combo.currentData() or NOTES_MODE_DOCK_LEFT
+        self.config.ui.notes_font_size = self.notes_font_spin.value()
 
         self.config.audio.device_name = self.audio_combo.currentData()
         self.config.whisper.model_size = self.model_combo.currentData()

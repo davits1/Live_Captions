@@ -32,13 +32,18 @@ from config import (
     DEFAULT_CONFIG,
     MODE_ORDER,
     MODE_VIDEOS,
+    NOTES_MODE_DOCK_LEFT,
+    NOTES_MODE_DOCK_RIGHT,
+    NOTES_MODE_FLOATING,
     get_mode_meta,
     normalize_mode_id,
+    normalize_notes_mode,
 )
 from languages import get_language_info, normalize_lang_code
 from settings_dialog import SettingsDialog
 from translator import OfflineTranslator, TurnAccumulator, is_translation_available, are_language_packs_installed
 from themes import THEMES, get_theme, generate_theme_qss
+from notes_window import NotesWindow
 
 logger = logging.getLogger("GUI")
 
@@ -377,6 +382,14 @@ class LiveCaptionsOverlay(QWidget):
 
         self._setup_window_flags()
         self._setup_ui()
+
+        # Companion minimalist RAM-only Notes window
+        self.notes_window = NotesWindow(self.config)
+        self.notes_window.dock_drag_delta_signal.connect(self._on_notes_dock_drag)
+        self.notes_window.mode_change_requested_signal.connect(self._set_notes_mode)
+        self.notes_window.hide_requested_signal.connect(self._hide_notes_window)
+        self.notes_window.config_changed_signal.connect(self._on_notes_config_changed)
+
         self._apply_mode_layout()
         self._apply_styling()
 
@@ -467,14 +480,14 @@ class LiveCaptionsOverlay(QWidget):
         main_layout.addWidget(self.container_frame)
 
         self.frame_layout = QVBoxLayout(self.container_frame)
-        self.frame_layout.setContentsMargins(12, 8, 12, 8)
+        self.frame_layout.setContentsMargins(10, 8, 10, 8)
         self.frame_layout.setSpacing(6)
 
         # --- Top Header / Drag Bar ---
         header_layout = QHBoxLayout()
-        header_layout.setSpacing(6)
+        header_layout.setSpacing(4)
 
-        self.title_label = QLabel("🩺 Live Captions", self)
+        self.title_label = QLabel("🩺 Captions", self)
         self.title_label.setObjectName("titleLabel")
         self.title_label.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         header_layout.addWidget(self.title_label)
@@ -518,8 +531,18 @@ class LiveCaptionsOverlay(QWidget):
         self.btn_font_plus.clicked.connect(self._increase_font_size)
         header_layout.addWidget(self.btn_font_plus)
 
+        # Companion Notes Toggle Button (📝) — compact icon, right-click for placement menu
+        self.btn_notes = QPushButton("📝", self)
+        self.btn_notes.setObjectName("btnNotes")
+        self.btn_notes.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.btn_notes.setToolTip("Mostrar/Ocultar panel de notas (Clic derecho: posición)")
+        self.btn_notes.clicked.connect(self._toggle_notes_window)
+        self.btn_notes.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.btn_notes.customContextMenuRequested.connect(self._show_notes_menu)
+        header_layout.addWidget(self.btn_notes)
+
         # Translation Toggle Button (🌐)
-        self.btn_translation = QPushButton("🌐 Traducción", self)
+        self.btn_translation = QPushButton("🌐 Trad.", self)
         self.btn_translation.setObjectName("btnTranslation")
         self.btn_translation.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         if self._translation_available:
@@ -827,9 +850,9 @@ class LiveCaptionsOverlay(QWidget):
         # In single mode, translation still works but shows in a single column
         self.btn_translation.setVisible(self._translation_available)
         if self.config.ui.translation_enabled:
-            self.btn_translation.setText("🌐 Traducción ✓")
+            self.btn_translation.setText("🌐 Trad. ✓")
         else:
-            self.btn_translation.setText("🌐 Traducción")
+            self.btn_translation.setText("🌐 Trad.")
 
         current_theme_id = getattr(self.config.ui, "theme", "cyberpunk")
         current_theme = get_theme(current_theme_id)
@@ -873,10 +896,10 @@ class LiveCaptionsOverlay(QWidget):
                 self.btn_copy_trans_en.setText(f"📋 Copiar Trad. {l_short}")
                 self.btn_copy_trans_en.setToolTip(f"Copiar traducciones hacia {l_name}")
 
-            self.title_label.setText("💾 Live Captions 98" if is_win98 else f"{current_theme['icon']} Live Captions")
+            self.title_label.setText("💾 Captions 98" if is_win98 else f"{current_theme['icon']} Captions")
             self.btn_copy_dialogue.setText("📋 Copiar Diálogo")
         else:
-            self.title_label.setText("💾 Live Captions 98" if is_win98 else f"{current_theme['icon']} Live Captions")
+            self.title_label.setText("💾 Captions 98" if is_win98 else f"{current_theme['icon']} Captions")
             self.btn_copy_dialogue.setText("📋 Copiar Todo")
 
         self.footer_info.setText(self._get_default_footer_text())
@@ -923,6 +946,9 @@ class LiveCaptionsOverlay(QWidget):
             custom_font_family=font_family
         )
         self.setStyleSheet(qss)
+        self._update_notes_button_state()
+        if hasattr(self, "notes_window") and self.notes_window is not None:
+            self.notes_window.apply_theme_from_config(self.config)
 
     # --- Hot Mode Switching (Interpretación ⇄ Videos) ---
     def _show_mode_menu(self):
@@ -959,6 +985,8 @@ class LiveCaptionsOverlay(QWidget):
         if self._geometry_save_timer.isActive():
             self._geometry_save_timer.stop()
         self._save_window_geometry_if_changed(save_to_disk=False)
+        if hasattr(self, "notes_window") and self.notes_window is not None:
+            self.notes_window.save_geometry_to_config()
 
         # 2. Prevent programmatic resize/move from overwriting the target mode's geometry
         self._window_geometry_ready = False
@@ -981,6 +1009,7 @@ class LiveCaptionsOverlay(QWidget):
                 pass
         self._apply_mode_layout()
         self._apply_styling()
+        self._sync_notes_visibility_and_geometry()
 
         # 5. Persist active_mode & notify EngineManager (updates Whisper language/task/prompt live)
         self.config.save_to_json()
@@ -1052,17 +1081,122 @@ class LiveCaptionsOverlay(QWidget):
     def mouseReleaseEvent(self, event):
         self._is_dragging = False
 
+    # --- Companion Minimalist Notes Window Controls ---
+    def _update_notes_button_state(self):
+        if not hasattr(self, "btn_notes"):
+            return
+        enabled = bool(getattr(self.config.ui, "notes_enabled", True))
+        self.btn_notes.setText("📝 ✓" if enabled else "📝")
+        self.btn_notes.setProperty("active", "true" if enabled else "false")
+        self.btn_notes.style().unpolish(self.btn_notes)
+        self.btn_notes.style().polish(self.btn_notes)
+
+    def _sync_notes_visibility_and_geometry(self):
+        """Shows or hides NotesWindow according to config and aligns docked geometry."""
+        self._update_notes_button_state()
+        if not hasattr(self, "notes_window") or self.notes_window is None:
+            return
+        enabled = bool(getattr(self.config.ui, "notes_enabled", True))
+        if enabled and self.isVisible() and not self.isMinimized():
+            self.notes_window.apply_theme_from_config(self.config)
+            self.notes_window.sync_to_anchor(self.geometry())
+            if not self.notes_window.isVisible():
+                self.notes_window.show()
+        else:
+            if self.notes_window.isVisible():
+                self.notes_window.hide()
+
+    def _toggle_notes_window(self):
+        new_state = not bool(getattr(self.config.ui, "notes_enabled", True))
+        self.config.ui.notes_enabled = new_state
+        self._sync_notes_visibility_and_geometry()
+        self.config.save_to_json()
+        if new_state:
+            self._flash_status_message("📝 Panel de notas activado (solo en memoria RAM)")
+        else:
+            self._flash_status_message("📝 Panel de notas oculto (el texto se mantiene mientras la app siga abierta)")
+
+    def _hide_notes_window(self):
+        self.config.ui.notes_enabled = False
+        self._sync_notes_visibility_and_geometry()
+        self.config.save_to_json()
+        self._flash_status_message("📝 Panel de notas oculto")
+
+    def _show_notes_menu(self, local_pos: QPoint):
+        menu = QMenu(self)
+        current_mode = normalize_notes_mode(getattr(self.config.ui, "notes_mode", NOTES_MODE_DOCK_LEFT))
+
+        act_toggle = menu.addAction(
+            "Ocultar notas" if getattr(self.config.ui, "notes_enabled", True) else "Mostrar notas"
+        )
+        act_toggle.triggered.connect(self._toggle_notes_window)
+        menu.addSeparator()
+
+        for mode_id, label in (
+            (NOTES_MODE_DOCK_LEFT, "📌 Acoplar a la izquierda"),
+            (NOTES_MODE_DOCK_RIGHT, "📌 Acoplar a la derecha"),
+            (NOTES_MODE_FLOATING, "🪟 Ventana flotante"),
+        ):
+            act = menu.addAction(label)
+            act.setCheckable(True)
+            act.setChecked(current_mode == mode_id)
+            act.triggered.connect(lambda checked, m=mode_id: self._set_notes_mode(m))
+
+        menu.exec(self.btn_notes.mapToGlobal(local_pos))
+
+    def _set_notes_mode(self, new_mode: str):
+        canonical = normalize_notes_mode(new_mode)
+        old_mode = normalize_notes_mode(getattr(self.config.ui, "notes_mode", NOTES_MODE_DOCK_LEFT))
+        if canonical == NOTES_MODE_FLOATING and old_mode != NOTES_MODE_FLOATING:
+            if (
+                getattr(self.config.ui, "notes_float_x", None) is None
+                or getattr(self.config.ui, "notes_float_y", None) is None
+            ) and hasattr(self, "notes_window") and self.notes_window.isVisible():
+                geo = self.notes_window.geometry()
+                self.config.ui.notes_float_x = geo.x()
+                self.config.ui.notes_float_y = geo.y()
+                self.config.ui.notes_float_width = max(180, geo.width())
+                self.config.ui.notes_float_height = max(120, geo.height())
+
+        self.config.ui.notes_mode = canonical
+        self.config.ui.notes_enabled = True
+        self._sync_notes_visibility_and_geometry()
+        self.config.save_to_json()
+
+        labels = {
+            NOTES_MODE_DOCK_LEFT: "📌 Notas acopladas a la izquierda",
+            NOTES_MODE_DOCK_RIGHT: "📌 Notas acopladas a la derecha",
+            NOTES_MODE_FLOATING: "🪟 Notas en modo ventana flotante",
+        }
+        self._flash_status_message(labels.get(canonical, "📝 Modo de notas actualizado"))
+
+    def _on_notes_dock_drag(self, dx: int, dy: int):
+        """Moves the main overlay when dragging a docked NotesWindow so both move as one."""
+        self.move(self.x() + dx, self.y() + dy)
+
+    def _on_notes_config_changed(self):
+        self.config.save_to_json()
+
     def showEvent(self, event):
         super().showEvent(event)
         self._window_geometry_ready = True
+        self._sync_notes_visibility_and_geometry()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        if hasattr(self, "notes_window") and self.notes_window is not None and self.notes_window.isVisible():
+            mode = normalize_notes_mode(getattr(self.config.ui, "notes_mode", NOTES_MODE_DOCK_LEFT))
+            if mode in (NOTES_MODE_DOCK_LEFT, NOTES_MODE_DOCK_RIGHT):
+                self.notes_window.sync_to_anchor(self.geometry())
         if self._window_geometry_ready and self.isVisible() and not self.isMinimized():
             self._geometry_save_timer.start()
 
     def moveEvent(self, event):
         super().moveEvent(event)
+        if hasattr(self, "notes_window") and self.notes_window is not None and self.notes_window.isVisible():
+            mode = normalize_notes_mode(getattr(self.config.ui, "notes_mode", NOTES_MODE_DOCK_LEFT))
+            if mode in (NOTES_MODE_DOCK_LEFT, NOTES_MODE_DOCK_RIGHT):
+                self.notes_window.sync_to_anchor(self.geometry())
         if self._window_geometry_ready and self.isVisible() and not self.isMinimized():
             self._geometry_save_timer.start()
 
@@ -1131,11 +1265,11 @@ class LiveCaptionsOverlay(QWidget):
 
     def _on_status_changed(self, status: str):
         status_map = {
-            "loading_model": ("🟡 Cargando modelo GPU...", "#FFD700"),
-            "ready": ("🟢 Listo (Loopback Activo)", "#00FF7F"),
-            "listening": ("🟢 Escuchando audio...", "#00FF7F"),
-            "transcribing": ("⚡ Transcribiendo...", "#FFE600"),
-            "stopped": ("⏹ Motor Detenido", "#FF6B6B"),
+            "loading_model": ("🟡 Cargando GPU...", "#FFD700"),
+            "ready": ("🟢 Listo", "#00FF7F"),
+            "listening": ("🟢 Escuchando", "#00FF7F"),
+            "transcribing": ("⚡ Transcribiendo", "#FFE600"),
+            "stopped": ("⏹ Detenido", "#FF6B6B"),
             "error": ("🔴 Error", "#FF4444")
         }
         text, color = status_map.get(status, (f"⚪ {status}", "#FFFFFF"))
@@ -1183,6 +1317,7 @@ class LiveCaptionsOverlay(QWidget):
                 pass
         self._apply_mode_layout()
         self._apply_styling()
+        self._sync_notes_visibility_and_geometry()
         self.settings_changed_signal.emit(new_config)
 
     def _increase_font_size(self):
@@ -1399,12 +1534,12 @@ class LiveCaptionsOverlay(QWidget):
             self.translation_panel_widget.setVisible(is_split)
             self.trans_single_widget.setVisible(not is_split)
 
-            self.btn_translation.setText("🌐 Traducción ✓")
+            self.btn_translation.setText("🌐 Trad. ✓")
             self._flash_status_message("🌐 Traducción contextual activada (Offline / HIPAA)")
             self.config.save_to_json()
         else:
             self.config.ui.translation_enabled = False
-            self.btn_translation.setText("🌐 Traducción")
+            self.btn_translation.setText("🌐 Trad.")
             err = error_msg if error_msg else "No se pudo cargar el modelo"
             self._flash_status_message(f"⚠️ {err}")
 
@@ -1416,7 +1551,7 @@ class LiveCaptionsOverlay(QWidget):
         self.translation_header_widget.setVisible(False)
         self.trans_content_widget.setVisible(False)
 
-        self.btn_translation.setText("🌐 Traducción")
+        self.btn_translation.setText("🌐 Trad.")
 
         if self._turn_accumulator:
             try:
@@ -1544,6 +1679,9 @@ class LiveCaptionsOverlay(QWidget):
         logger.info("Closing application via close button...")
         if self._geometry_save_timer.isActive():
             self._geometry_save_timer.stop()
+        if hasattr(self, "notes_window") and self.notes_window is not None:
+            self.notes_window.save_geometry_to_config()
+            self.notes_window.clear_and_close()
         self._save_window_geometry_if_changed(save_to_disk=True)
         # Flush any pending translation turn
         if self._turn_accumulator:
@@ -1568,6 +1706,9 @@ class LiveCaptionsOverlay(QWidget):
         """Intercepts window close event to ensure process termination."""
         if self._geometry_save_timer.isActive():
             self._geometry_save_timer.stop()
+        if hasattr(self, "notes_window") and self.notes_window is not None:
+            self.notes_window.save_geometry_to_config()
+            self.notes_window.clear_and_close()
         self._save_window_geometry_if_changed(save_to_disk=True)
         if self._turn_accumulator:
             try:
