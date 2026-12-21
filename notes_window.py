@@ -10,12 +10,20 @@ Features:
 - Follows the active visual theme (including retro Windows 98).
 - Plain text only with Ctrl+Wheel font zoom and right-click context menu.
 """
+import logging
+import time
 from typing import Optional
 from PyQt6.QtCore import Qt, QPoint, QRect, QEvent, QTimer, pyqtSignal
+from PyQt6.QtGui import QKeySequence
 from PyQt6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QFrame, QLabel,
     QPlainTextEdit, QSizeGrip, QMenu
 )
+
+try:
+    import win32clipboard
+except ImportError:
+    win32clipboard = None
 
 from config import (
     AppConfig,
@@ -26,6 +34,8 @@ from config import (
 )
 from themes import get_theme, generate_notes_theme_qss
 
+logger = logging.getLogger("NotesWindow")
+
 NOTES_MIN_WIDTH = 180
 NOTES_MAX_WIDTH = 800
 NOTES_MIN_HEIGHT = 120
@@ -35,8 +45,103 @@ NOTES_EDGE_MARGIN = 10
 DOCK_OVERLAP_PX = 8  # Compensates for 6px outer layout margins on both windows so borders sit flush
 
 
+def _open_win32_clipboard_with_retry(retries: int = 5, delay_s: float = 0.015) -> bool:
+    """Attempts to open the Windows clipboard, retrying briefly if another process holds it."""
+    if win32clipboard is None:
+        return False
+    for attempt in range(retries):
+        try:
+            win32clipboard.OpenClipboard()
+            return True
+        except Exception as e:
+            if attempt == retries - 1:
+                logger.warning(f"Win32 OpenClipboard failed after {retries} attempts: {e}")
+                return False
+            time.sleep(delay_s)
+    return False
+
+
+def set_windows_clipboard_text(text: str) -> bool:
+    """Writes plain text to the Windows clipboard via win32clipboard with PyQt6 fallback."""
+    if text is None or text == "":
+        return False
+
+    normalized = text.replace("\u2029", "\n").replace("\r\n", "\n").replace("\r", "\n")
+    qt_ok = False
+    win_ok = False
+
+    # 1. PyQt6 clipboard (uses '\n' internally)
+    try:
+        clipboard = QApplication.clipboard()
+        if clipboard is not None:
+            clipboard.setText(normalized)
+            qt_ok = True
+    except Exception as e:
+        logger.warning(f"PyQt clipboard setText error: {e}")
+
+    # 2. Native Win32 clipboard with CRLF line endings for Notepad/softphones/EHRs
+    if win32clipboard is not None and _open_win32_clipboard_with_retry():
+        try:
+            win_text = normalized.replace("\n", "\r\n")
+            win32clipboard.EmptyClipboard()
+            win32clipboard.SetClipboardText(win_text, win32clipboard.CF_UNICODETEXT)
+            win_ok = True
+        except Exception as e:
+            logger.warning(f"Win32 clipboard write error: {e}")
+        finally:
+            try:
+                win32clipboard.CloseClipboard()
+            except Exception:
+                pass
+
+    return win_ok or qt_ok
+
+
+def get_windows_clipboard_text() -> str:
+    """Reads plain text from the Windows clipboard via win32clipboard with PyQt6 fallback."""
+    # 1. Native Win32 clipboard
+    if win32clipboard is not None and _open_win32_clipboard_with_retry():
+        raw_text = ""
+        try:
+            if win32clipboard.IsClipboardFormatAvailable(win32clipboard.CF_UNICODETEXT):
+                data = win32clipboard.GetClipboardData(win32clipboard.CF_UNICODETEXT)
+                if isinstance(data, str):
+                    raw_text = data
+            elif win32clipboard.IsClipboardFormatAvailable(win32clipboard.CF_TEXT):
+                data = win32clipboard.GetClipboardData(win32clipboard.CF_TEXT)
+                if isinstance(data, bytes):
+                    try:
+                        raw_text = data.decode("utf-8")
+                    except UnicodeDecodeError:
+                        raw_text = data.decode("mbcs", errors="replace")
+                elif isinstance(data, str):
+                    raw_text = data
+        except Exception as e:
+            logger.warning(f"Win32 clipboard read error: {e}")
+        finally:
+            try:
+                win32clipboard.CloseClipboard()
+            except Exception:
+                pass
+
+        if raw_text:
+            return raw_text.rstrip("\x00").replace("\r\n", "\n").replace("\r", "\n")
+
+    # 2. PyQt6 fallback
+    try:
+        clipboard = QApplication.clipboard()
+        if clipboard is not None:
+            text = clipboard.text()
+            if text:
+                return text.replace("\u2029", "\n").replace("\r\n", "\n").replace("\r", "\n")
+    except Exception as e:
+        logger.warning(f"PyQt clipboard read error: {e}")
+
+    return ""
+
+
 class NotesPlainTextEdit(QPlainTextEdit):
-    """Minimalist plain-text editor with Ctrl+Wheel zoom and extended context menu."""
+    """Minimalist plain-text editor with reliable Win32 clipboard support, Ctrl+Wheel zoom, and context menu."""
     font_size_changed = pyqtSignal(int)
     mode_change_requested = pyqtSignal(str)
     hide_requested = pyqtSignal()
@@ -54,6 +159,54 @@ class NotesPlainTextEdit(QPlainTextEdit):
         self.setPlaceholderText("")
         self.setAcceptRichText(False) if hasattr(self, "setAcceptRichText") else None
 
+    def copy(self):
+        """Copies selected text directly to Windows clipboard (Win32 + PyQt fallback)."""
+        cursor = self.textCursor()
+        if cursor.hasSelection():
+            clean_text = cursor.selectedText().replace("\u2029", "\n")
+            set_windows_clipboard_text(clean_text)
+
+    def cut(self):
+        """Copies selected text to Windows clipboard and removes it if copy succeeded."""
+        cursor = self.textCursor()
+        if cursor.hasSelection():
+            clean_text = cursor.selectedText().replace("\u2029", "\n")
+            if set_windows_clipboard_text(clean_text):
+                cursor.removeSelectedText()
+
+    def paste(self):
+        """Pastes plain text from Windows clipboard preserving undo history."""
+        text = get_windows_clipboard_text()
+        if text:
+            self.insertPlainText(text)
+
+    def keyPressEvent(self, event):
+        mods = event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
+        key = event.key()
+
+        if event.matches(QKeySequence.StandardKey.Copy) or (
+            mods == Qt.KeyboardModifier.ControlModifier and key == Qt.Key.Key_C
+        ):
+            self.copy()
+            event.accept()
+            return
+
+        if event.matches(QKeySequence.StandardKey.Cut) or (
+            mods == Qt.KeyboardModifier.ControlModifier and key == Qt.Key.Key_X
+        ):
+            self.cut()
+            event.accept()
+            return
+
+        if event.matches(QKeySequence.StandardKey.Paste) or (
+            mods == Qt.KeyboardModifier.ControlModifier and key == Qt.Key.Key_V
+        ):
+            self.paste()
+            event.accept()
+            return
+
+        super().keyPressEvent(event)
+
     def wheelEvent(self, event):
         if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
             delta = event.angleDelta().y()
@@ -68,7 +221,37 @@ class NotesPlainTextEdit(QPlainTextEdit):
         super().wheelEvent(event)
 
     def contextMenuEvent(self, event):
-        menu = self.createStandardContextMenu()
+        menu = QMenu(self)
+        has_sel = self.textCursor().hasSelection()
+        has_text = bool(self.toPlainText())
+        has_clip = bool(get_windows_clipboard_text())
+
+        act_undo = menu.addAction("Deshacer\tCtrl+Z")
+        act_undo.setEnabled(self.document().isUndoAvailable())
+        act_undo.triggered.connect(self.undo)
+
+        act_redo = menu.addAction("Rehacer\tCtrl+Y")
+        act_redo.setEnabled(self.document().isRedoAvailable())
+        act_redo.triggered.connect(self.redo)
+
+        menu.addSeparator()
+
+        act_cut = menu.addAction("Cortar\tCtrl+X")
+        act_cut.setEnabled(has_sel)
+        act_cut.triggered.connect(self.cut)
+
+        act_copy = menu.addAction("Copiar\tCtrl+C")
+        act_copy.setEnabled(has_sel)
+        act_copy.triggered.connect(self.copy)
+
+        act_paste = menu.addAction("Pegar\tCtrl+V")
+        act_paste.setEnabled(has_clip)
+        act_paste.triggered.connect(self.paste)
+
+        act_select_all = menu.addAction("Seleccionar todo\tCtrl+A")
+        act_select_all.setEnabled(has_text)
+        act_select_all.triggered.connect(self.selectAll)
+
         menu.addSeparator()
         _append_notes_actions(
             menu=menu,
